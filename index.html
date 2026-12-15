@@ -1,0 +1,185 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>一起記帳｜Group Trip Expense Tracker</title>
+  <meta name="description" content="跟朋友出去玩時，一起記錄支出、平均分帳，最後看誰要給誰多少錢。" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header class="app-header">
+    <div>
+      <h1>一起記帳</h1>
+      <p>誰先出錢、跟誰分、最後誰給誰，一次算清楚。</p>
+    </div>
+    <span id="syncStatus" class="sync-status">本機模式</span>
+  </header>
+
+  <main class="layout">
+    <aside class="panel projects-panel">
+      <div class="panel-heading">
+        <h2>記帳專案</h2>
+      </div>
+
+      <form id="createProjectForm" class="stack">
+        <label>
+          專案名稱
+          <input id="projectName" type="text" placeholder="例如：沖繩三天兩夜" required maxlength="60" />
+        </label>
+        <label>
+          幣別
+          <select id="projectCurrency">
+            <option value="TWD">TWD 新台幣</option>
+            <option value="JPY">JPY 日圓</option>
+            <option value="USD">USD 美元</option>
+            <option value="KRW">KRW 韓元</option>
+            <option value="THB">THB 泰銖</option>
+            <option value="EUR">EUR 歐元</option>
+          </select>
+        </label>
+        <button type="submit" class="primary">＋ 開新專案</button>
+      </form>
+
+      <form id="joinProjectForm" class="stack join-form">
+        <label>
+          用專案代碼加入
+          <input id="joinCode" type="text" placeholder="例如：A1B2C3" maxlength="12" autocomplete="off" />
+        </label>
+        <button type="submit">加入專案</button>
+      </form>
+
+      <div id="projectList" class="project-list" aria-live="polite"></div>
+    </aside>
+
+    <section class="content">
+      <div id="emptyState" class="panel empty-state">
+        <h2>先開一個記帳專案</h2>
+        <p>建立專案後，把同行朋友的名字加進來，就可以開始記錄每一筆支出。</p>
+      </div>
+
+      <div id="projectView" hidden>
+        <section class="panel">
+          <div class="project-title-row">
+            <div>
+              <h2 id="currentProjectName"></h2>
+              <p class="muted">專案代碼：<strong id="currentProjectCode"></strong>・幣別：<span id="currentProjectCurrency"></span></p>
+            </div>
+            <div class="button-row">
+              <button id="copyShareLinkButton" type="button">複製分享連結</button>
+              <button id="deleteProjectButton" type="button" class="danger-outline">移除專案</button>
+            </div>
+          </div>
+
+          <div class="summary-grid">
+            <div class="summary-card">
+              <span>總支出</span>
+              <strong id="totalExpense">0</strong>
+            </div>
+            <div class="summary-card">
+              <span>成員</span>
+              <strong id="memberCount">0 人</strong>
+            </div>
+            <div class="summary-card">
+              <span>支出筆數</span>
+              <strong id="expenseCount">0 筆</strong>
+            </div>
+          </div>
+        </section>
+
+        <section class="panel">
+          <div class="panel-heading">
+            <h2>成員</h2>
+            <span class="muted">新增或移除同行的人</span>
+          </div>
+          <form id="addMemberForm" class="inline-form">
+            <input id="memberName" type="text" placeholder="輸入名字，例如：小明" required maxlength="30" />
+            <button type="submit" class="primary">＋ 新增成員</button>
+          </form>
+          <div id="memberList" class="member-list"></div>
+        </section>
+
+        <section class="panel">
+          <div class="panel-heading">
+            <h2 id="expenseFormTitle">新增支出</h2>
+            <span class="muted">記錄誰出錢、總金額、要跟哪些人分</span>
+          </div>
+
+          <form id="expenseForm" class="stack">
+            <input id="editingExpenseId" type="hidden" />
+            <div class="form-grid">
+              <label>
+                項目
+                <input id="expenseTitle" type="text" placeholder="例如：晚餐、計程車、住宿" required maxlength="80" />
+              </label>
+              <label>
+                總金額
+                <input id="expenseAmount" type="number" min="0.01" step="0.01" inputmode="decimal" placeholder="0" required />
+              </label>
+              <label>
+                誰出錢
+                <select id="expensePayer" required></select>
+              </label>
+              <label>
+                日期
+                <input id="expenseDate" type="date" />
+              </label>
+            </div>
+
+            <fieldset>
+              <legend>這筆要跟哪些人分？</legend>
+              <div class="button-row compact">
+                <button id="selectAllParticipants" type="button">全選</button>
+                <button id="clearParticipants" type="button">清除</button>
+              </div>
+              <div id="participantList" class="participant-list"></div>
+            </fieldset>
+
+            <label>
+              備註（可不填）
+              <input id="expenseNote" type="text" placeholder="例如：已含服務費" maxlength="120" />
+            </label>
+
+            <div class="button-row">
+              <button type="submit" class="primary" id="saveExpenseButton">＋ 新增這筆</button>
+              <button type="button" id="cancelEditButton" hidden>取消編輯</button>
+            </div>
+          </form>
+        </section>
+
+        <section class="panel">
+          <div class="panel-heading">
+            <h2>支出紀錄</h2>
+            <span class="muted">每筆都可以編輯或刪除</span>
+          </div>
+          <div id="expenseList" class="expense-list"></div>
+        </section>
+
+        <section class="panel settlement-panel">
+          <div class="panel-heading">
+            <div>
+              <h2>結帳</h2>
+              <p class="muted">按下結帳後，會用最少的轉帳次數算出誰要給誰多少錢。</p>
+            </div>
+            <button id="checkoutButton" type="button" class="primary large">結帳</button>
+          </div>
+
+          <div id="settlementResult" hidden>
+            <h3>最後分帳結果</h3>
+            <div id="transferList" class="transfer-list"></div>
+
+            <h3>每個人目前狀態</h3>
+            <div id="balanceList" class="balance-list"></div>
+            <p class="muted small">如果結帳後又新增、修改或刪除支出，已結帳狀態會自動重置，避免用到舊金額。</p>
+          </div>
+        </section>
+      </div>
+    </section>
+  </main>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <script src="config.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

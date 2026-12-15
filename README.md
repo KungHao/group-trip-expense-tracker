@@ -1,2 +1,55 @@
-# group-trip-expense-tracker
-A simple shared expense tracker for trips with friends
+# 一起記帳｜Group Trip Expense Tracker
+
+一個簡單的手機網頁記帳工具，跟朋友出去玩時可以一起記錄支出，最後算出誰要給誰多少錢。
+
+## 功能
+
+- 開記帳專案，新增或移除成員
+- 記錄每一筆是誰出錢、總金額多少、要跟哪些人分
+- 單筆支出可以編輯或刪除
+- 按「結帳」查看最後分帳結果：誰要給誰多少錢
+- 每個人結帳完畢後可以按「結帳完畢」，畫面會顯示已結帳
+- 結帳後若再修改支出，已結帳狀態會自動重置，避免用到舊金額
+- 支援 TWD、JPY、USD、KRW、THB、EUR
+
+## 使用方式
+
+直接開啟 GitHub Pages 網站即可使用，不需要安裝 App。
+
+未設定雲端同步時，資料只存在目前這台裝置的瀏覽器裡（本機模式）。要讓朋友在各自的手機上一起記帳並即時同步，需要完成下面的 Supabase 設定。
+
+## 開啟多人同步（Supabase）
+
+1. 到 [Supabase](https://supabase.com/) 建立一個免費專案。
+2. 在 Supabase 的 SQL Editor 執行 [`supabase/schema.sql`](supabase/schema.sql)。
+3. 到專案的 **Settings → API**，複製 **Project URL** 和 **anon public key**。
+4. 把這兩個值填進 [`config.js`](config.js)：
+
+   ```js
+   window.APP_CONFIG = {
+     supabaseUrl: "https://你的專案.supabase.co",
+     supabaseAnonKey: "你的 anon public key"
+   };
+   ```
+
+5. 重新部署後，建立專案的人把分享連結或 6 碼專案代碼給朋友，朋友打開就能加入同一個專案。
+
+> 安全提醒：只能把 **anon public key** 放進 `config.js`，絕對不要放 `service_role` key。知道專案代碼的人就能查看和修改該專案，所以不要把代碼公開貼在網路上；這是給朋友小團體使用的簡單權限模型，不適合存放敏感財務資料。
+
+## 本機開發
+
+這是純靜態網站，沒有 build 步驟。用任何靜態伺服器開啟即可，例如：
+
+```bash
+python3 -m http.server 8000
+```
+
+然後開啟 <http://localhost:8000>。
+
+## 測試
+
+分帳計算有 Node.js 測試：
+
+```bash
+node --test
+```

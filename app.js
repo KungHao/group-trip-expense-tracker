@@ -198,9 +198,15 @@ if (typeof document !== "undefined") {
     };
   }
 
+  // 雲端存取一律透過必須帶專案代碼的 RPC 函式，
+  // publishable key 本身無法直接列出或改寫整張資料表。
   async function fetchRemoteProject(code) {
-    const url = `${config.supabaseUrl.replace(/\/$/, "")}/rest/v1/expense_projects?code=eq.${encodeURIComponent(code)}&select=data,updated_at`;
-    const response = await fetch(url, { headers: supabaseHeaders() });
+    const url = `${config.supabaseUrl.replace(/\/$/, "")}/rest/v1/rpc/get_expense_project`;
+    const response = await fetch(url, {
+      method: "POST",
+      headers: supabaseHeaders(),
+      body: JSON.stringify({ p_code: code })
+    });
     if (!response.ok) throw new Error(`讀取雲端專案失敗（${response.status}）`);
     const rows = await response.json();
     return rows[0] || null;
@@ -208,14 +214,14 @@ if (typeof document !== "undefined") {
 
   async function pushRemoteProject(project) {
     if (!syncEnabled) return;
-    const url = `${config.supabaseUrl.replace(/\/$/, "")}/rest/v1/expense_projects?on_conflict=code`;
+    const url = `${config.supabaseUrl.replace(/\/$/, "")}/rest/v1/rpc/upsert_expense_project`;
     const response = await fetch(url, {
       method: "POST",
-      headers: supabaseHeaders({ Prefer: "resolution=merge-duplicates,return=minimal" }),
+      headers: supabaseHeaders(),
       body: JSON.stringify({
-        code: project.code,
-        data: project,
-        updated_at: new Date(project.updatedAt).toISOString()
+        p_code: project.code,
+        p_data: project,
+        p_updated_at: new Date(project.updatedAt).toISOString()
       })
     });
     if (!response.ok) throw new Error(`同步到雲端失敗（${response.status}）`);

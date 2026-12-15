@@ -16,9 +16,11 @@
 
 直接開啟 GitHub Pages 網站即可使用，不需要安裝 App。
 
-未設定雲端同步時，資料只存在目前這台裝置的瀏覽器裡（本機模式）。要讓朋友在各自的手機上一起記帳並即時同步，需要完成下面的 Supabase 設定。
+多人同步已透過 Supabase 開啟：建立專案後把分享連結或 6 碼專案代碼給朋友，朋友打開就能加入同一個專案一起記帳，修改會自動同步。
 
-## 開啟多人同步（Supabase）
+## 自行架設多人同步（Supabase）
+
+如果你 fork 這個專案想用自己的資料庫，照下面設定：
 
 1. 到 [Supabase](https://supabase.com/) 建立一個免費專案。
 2. 在 Supabase 的 SQL Editor 執行 [`supabase/schema.sql`](supabase/schema.sql)。

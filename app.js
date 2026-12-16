@@ -422,6 +422,15 @@ if (typeof document !== "undefined") {
 
     const assigned = [...shares.values()].reduce((sum, cents) => sum + cents, 0);
     const currency = project?.currency || "TWD";
+    const hasEmptyShare = participantIds.some((memberId) => {
+      const input = elements.participantList.querySelector(`input[data-share-for="${memberId}"]`);
+      return input && input.value === "";
+    });
+    if (hasEmptyShare) {
+      elements.shareSummary.textContent = "輸入中…填完金額後，其餘的人會自動平分剩下的。";
+      elements.shareSummary.classList.remove("error");
+      return;
+    }
     if (assigned === totalCents) {
       elements.shareSummary.textContent = fixedShareIds.size
         ? `已分配 ${formatMoney(assigned, currency)}，剛好等於總金額。`
@@ -775,7 +784,14 @@ if (typeof document !== "undefined") {
     if (!event.target.matches("input[data-share-for]")) return;
     const memberId = event.target.dataset.shareFor;
     if (event.target.value === "") {
-      fixedShareIds.delete(memberId);
+      // 刪到空白時先保留空白讓使用者繼續輸入，不要立刻跳回平分金額；
+      // 離開欄位仍空白才恢復平分（見 focusout）
+      const ids = checkedParticipantIds();
+      if (ids.length > 1 && ids.every((id) => fixedShareIds.has(id))) {
+        fixedShareIds = new Set([memberId]);
+      } else {
+        fixedShareIds.add(memberId);
+      }
     } else {
       // 編輯既有自訂支出時全部人都是「已指定」；使用者一改某人，其餘人改回平分剩餘
       const ids = checkedParticipantIds();
@@ -786,6 +802,19 @@ if (typeof document !== "undefined") {
       }
     }
     updateShareAmounts();
+  });
+
+  // 點進金額欄位就全選原金額，直接打新數字即可，不用先逐字刪除
+  elements.participantList.addEventListener("focusin", (event) => {
+    if (event.target.matches("input[data-share-for]")) event.target.select();
+  });
+
+  // 離開欄位時若還是空白，恢復成平分金額
+  elements.participantList.addEventListener("focusout", (event) => {
+    if (event.target.matches("input[data-share-for]") && event.target.value === "") {
+      fixedShareIds.delete(event.target.dataset.shareFor);
+      updateShareAmounts();
+    }
   });
 
   elements.cancelEditButton.addEventListener("click", () => {
@@ -825,7 +854,11 @@ if (typeof document !== "undefined") {
     let assignedCents = 0;
     for (const memberId of participantIds) {
       const input = elements.participantList.querySelector(`input[data-share-for="${memberId}"]`);
-      const cents = Math.round(Number(input?.value) * 100);
+      if (!input || input.value === "") {
+        showToast("有人的分攤金額還沒填，請填完或按「恢復平分」。");
+        return;
+      }
+      const cents = Math.round(Number(input.value) * 100);
       if (!Number.isFinite(cents) || cents < 0) {
         showToast("每個人的分攤金額都要是 0 或正數。");
         return;

@@ -28,6 +28,54 @@ function splitAmountCents(amountCents, participantIds) {
   return shares;
 }
 
+// 自訂分攤：fixedAmounts 是使用者自行輸入的金額（Map 或物件，單位：分），
+// 其餘未指定的人平分剩下的金額。回傳每個人應付的金額 Map。
+function redistributeShares(totalCents, participantIds, fixedAmounts = {}) {
+  const fixed = fixedAmounts instanceof Map
+    ? fixedAmounts
+    : new Map(Object.entries(fixedAmounts || {}));
+  const shares = new Map();
+  const unfixedIds = [];
+  let fixedTotal = 0;
+
+  for (const memberId of participantIds) {
+    if (fixed.has(memberId)) {
+      const cents = Math.round(Number(fixed.get(memberId)) || 0);
+      shares.set(memberId, cents);
+      fixedTotal += cents;
+    } else {
+      unfixedIds.push(memberId);
+    }
+  }
+
+  if (unfixedIds.length) {
+    const remaining = totalCents - fixedTotal;
+    if (remaining > 0) {
+      for (const [memberId, cents] of splitAmountCents(remaining, unfixedIds)) {
+        shares.set(memberId, cents);
+      }
+    } else {
+      for (const memberId of unfixedIds) shares.set(memberId, 0);
+    }
+  }
+
+  // 依 participantIds 順序回傳，方便顯示
+  return new Map(participantIds.map((memberId) => [memberId, shares.get(memberId) || 0]));
+}
+
+// 一筆支出實際的分攤：有自訂金額就用自訂，沒有就平分（舊資料相容）
+function expenseShares(expense) {
+  const custom = expense.splitAmountsCents;
+  if (custom && typeof custom === "object") {
+    const shares = new Map(
+      expense.participantIds.map((memberId) => [memberId, Math.round(Number(custom[memberId]) || 0)])
+    );
+    const total = [...shares.values()].reduce((sum, cents) => sum + cents, 0);
+    if (total === expense.amountCents) return shares;
+  }
+  return splitAmountCents(expense.amountCents, expense.participantIds);
+}
+
 function calculateBalances(project) {
   const balances = new Map(
     project.members.map((member) => [
@@ -40,7 +88,7 @@ function calculateBalances(project) {
     const payer = balances.get(expense.payerId);
     if (payer) payer.paidCents += expense.amountCents;
 
-    const shares = splitAmountCents(expense.amountCents, expense.participantIds);
+    const shares = expenseShares(expense);
     for (const [memberId, shareCents] of shares.entries()) {
       const balance = balances.get(memberId);
       if (balance) balance.shareCents += shareCents;
@@ -88,7 +136,7 @@ function calculateTransfers(balances) {
 }
 
 if (typeof module !== "undefined" && module.exports) {
-  module.exports = { splitAmountCents, calculateBalances, calculateTransfers };
+  module.exports = { splitAmountCents, redistributeShares, expenseShares, calculateBalances, calculateTransfers };
 }
 
 if (typeof document !== "undefined") {
@@ -98,6 +146,9 @@ if (typeof document !== "undefined") {
   let state = loadState();
   let saveTimer = null;
   let toastTimer = null;
+  // 使用者自行輸入過分攤金額的人（其餘人平分剩餘）；pendingShareAmounts 用於編輯既有支出時帶入原金額
+  let fixedShareIds = new Set();
+  let pendingShareAmounts = null;
 
   const elements = {
     syncStatus: document.querySelector("#syncStatus"),
@@ -130,6 +181,8 @@ if (typeof document !== "undefined") {
     participantList: document.querySelector("#participantList"),
     selectAllParticipants: document.querySelector("#selectAllParticipants"),
     clearParticipants: document.querySelector("#clearParticipants"),
+    resetSharesButton: document.querySelector("#resetSharesButton"),
+    shareSummary: document.querySelector("#shareSummary"),
     expenseNote: document.querySelector("#expenseNote"),
     saveExpenseButton: document.querySelector("#saveExpenseButton"),
     cancelEditButton: document.querySelector("#cancelEditButton"),
@@ -325,15 +378,76 @@ if (typeof document !== "undefined") {
     });
   }
 
+  function shareInputValue(cents) {
+    return cents % 100 === 0 ? String(cents / 100) : (cents / 100).toFixed(2);
+  }
+
+  function checkedParticipantIds() {
+    return [...elements.participantList.querySelectorAll("input[data-participant]:checked")]
+      .map((input) => input.value);
+  }
+
+  // 依總金額與已自訂的金額，重新計算每個人的分攤並更新畫面
+  function updateShareAmounts() {
+    const project = activeProject();
+    const totalCents = Math.round(Number(elements.expenseAmount.value) * 100);
+    const participantIds = checkedParticipantIds();
+    const fixedAmounts = new Map();
+
+    elements.participantList.querySelectorAll("input[data-share-for]").forEach((input) => {
+      const memberId = input.dataset.shareFor;
+      const checked = participantIds.includes(memberId);
+      input.disabled = !checked;
+      input.classList.toggle("custom", checked && fixedShareIds.has(memberId));
+      if (checked && fixedShareIds.has(memberId)) {
+        fixedAmounts.set(memberId, Math.round(Number(input.value) * 100) || 0);
+      }
+    });
+
+    if (!Number.isFinite(totalCents) || totalCents <= 0 || !participantIds.length) {
+      elements.shareSummary.textContent = participantIds.length
+        ? "填入總金額後會先平分；改任一人的金額，其餘的人自動平分剩下的。"
+        : "請至少選一位要分這筆帳的人。";
+      elements.shareSummary.classList.remove("error");
+      return;
+    }
+
+    const shares = redistributeShares(totalCents, participantIds, fixedAmounts);
+    elements.participantList.querySelectorAll("input[data-share-for]").forEach((input) => {
+      const memberId = input.dataset.shareFor;
+      if (shares.has(memberId) && !fixedShareIds.has(memberId)) {
+        input.value = shareInputValue(shares.get(memberId));
+      }
+    });
+
+    const assigned = [...shares.values()].reduce((sum, cents) => sum + cents, 0);
+    const currency = project?.currency || "TWD";
+    if (assigned === totalCents) {
+      elements.shareSummary.textContent = fixedShareIds.size
+        ? `已分配 ${formatMoney(assigned, currency)}，剛好等於總金額。`
+        : `平分中：每人約 ${formatMoney(Math.round(totalCents / participantIds.length), currency)}。`;
+      elements.shareSummary.classList.remove("error");
+    } else if (assigned > totalCents) {
+      elements.shareSummary.textContent = `自訂金額合計 ${formatMoney(assigned, currency)}，超出總金額 ${formatMoney(assigned - totalCents, currency)}，請調降。`;
+      elements.shareSummary.classList.add("error");
+    } else {
+      elements.shareSummary.textContent = `還差 ${formatMoney(totalCents - assigned, currency)} 沒分配，請調整金額或按「恢復平分」。`;
+      elements.shareSummary.classList.add("error");
+    }
+  }
+
   function renderExpenseFormOptions(project) {
     const editingExpense = project.expenses.find((expense) => expense.id === elements.editingExpenseId.value);
     const selectedPayer = elements.expensePayer.value || editingExpense?.payerId || project.members[0]?.id || "";
-    const checkedParticipants = new Set(
-      [...elements.participantList.querySelectorAll("input:checked")].map((input) => input.value)
-    );
+    const checkedParticipants = new Set(checkedParticipantIds());
     const participantIds = editingExpense && !checkedParticipants.size
       ? new Set(editingExpense.participantIds)
       : checkedParticipants;
+    // 保留目前畫面上的分攤金額（同步重繪時不洗掉使用者輸入）
+    const currentShareValues = new Map(
+      [...elements.participantList.querySelectorAll("input[data-share-for]")]
+        .map((input) => [input.dataset.shareFor, input.value])
+    );
 
     elements.expensePayer.innerHTML = project.members.length
       ? project.members.map((member) => `<option value="${member.id}">${escapeHtml(member.name)}</option>`).join("")
@@ -343,17 +457,31 @@ if (typeof document !== "undefined") {
       : project.members[0]?.id || "";
 
     elements.participantList.innerHTML = project.members.length
-      ? project.members.map((member) => `
-          <label class="participant-option">
-            <input type="checkbox" value="${member.id}" ${participantIds.size === 0 || participantIds.has(member.id) ? "checked" : ""} />
-            ${escapeHtml(member.name)}
-          </label>
-        `).join("")
+      ? project.members.map((member) => {
+          const checked = participantIds.size === 0 || participantIds.has(member.id);
+          const pending = pendingShareAmounts?.[member.id];
+          const value = pending !== undefined
+            ? shareInputValue(pending)
+            : (currentShareValues.get(member.id) ?? "");
+          return `
+          <div class="participant-row">
+            <label class="participant-option">
+              <input type="checkbox" data-participant value="${member.id}" ${checked ? "checked" : ""} />
+              ${escapeHtml(member.name)}
+            </label>
+            <input class="share-amount" type="number" min="0" step="0.01" inputmode="decimal"
+              data-share-for="${member.id}" value="${escapeHtml(value)}"
+              aria-label="${escapeHtml(member.name)} 要付多少" placeholder="平分" ${checked ? "" : "disabled"} />
+          </div>
+        `;
+        }).join("")
       : '<p class="muted">新增成員後，這裡會出現可分帳的人。</p>';
+    pendingShareAmounts = null;
 
     if (!elements.expenseDate.value) {
       elements.expenseDate.value = new Date().toLocaleDateString("en-CA");
     }
+    updateShareAmounts();
   }
 
   function renderExpenses(project) {
@@ -363,12 +491,19 @@ if (typeof document !== "undefined") {
     }
 
     const expenses = [...project.expenses].sort((a, b) => (b.date || "").localeCompare(a.date || "") || b.createdAt - a.createdAt);
-    elements.expenseList.innerHTML = expenses.map((expense) => `
+    elements.expenseList.innerHTML = expenses.map((expense) => {
+      const shares = expenseShares(expense);
+      const equal = splitAmountCents(expense.amountCents, expense.participantIds);
+      const isCustom = expense.participantIds.some((id) => shares.get(id) !== equal.get(id));
+      const shareText = isCustom
+        ? `<br />自訂分攤：${expense.participantIds.map((id) => `${escapeHtml(memberName(project, id))} ${formatMoney(shares.get(id), project.currency)}`).join("、")}`
+        : "";
+      return `
       <article class="expense-item">
         <div>
           <h3>${escapeHtml(expense.title)}</h3>
           <div class="expense-meta">
-            ${escapeHtml(memberName(project, expense.payerId))} 出錢・跟 ${expense.participantIds.map((id) => escapeHtml(memberName(project, id))).join("、")} 分
+            ${escapeHtml(memberName(project, expense.payerId))} 出錢・跟 ${expense.participantIds.map((id) => escapeHtml(memberName(project, id))).join("、")} 分${shareText}
             ${expense.date ? `<br />${escapeHtml(expense.date)}` : ""}
             ${expense.note ? `<br />${escapeHtml(expense.note)}` : ""}
           </div>
@@ -379,7 +514,8 @@ if (typeof document !== "undefined") {
         </div>
         <div class="expense-amount">${formatMoney(expense.amountCents, project.currency)}</div>
       </article>
-    `).join("");
+    `;
+    }).join("");
 
     elements.expenseList.querySelectorAll("[data-edit-expense]").forEach((button) => {
       button.addEventListener("click", () => startEditExpense(project, button.dataset.editExpense));
@@ -454,6 +590,8 @@ if (typeof document !== "undefined") {
 
   function resetExpenseForm() {
     elements.expenseForm.reset();
+    fixedShareIds = new Set();
+    pendingShareAmounts = null;
     elements.editingExpenseId.value = "";
     elements.expenseFormTitle.textContent = "新增支出";
     elements.saveExpenseButton.textContent = "＋ 新增這筆";
@@ -472,11 +610,18 @@ if (typeof document !== "undefined") {
     elements.expenseFormTitle.textContent = "編輯支出";
     elements.saveExpenseButton.textContent = "儲存修改";
     elements.cancelEditButton.hidden = false;
+    const shares = expenseShares(expense);
+    const equal = splitAmountCents(expense.amountCents, expense.participantIds);
+    const isCustom = expense.participantIds.some((id) => shares.get(id) !== equal.get(id));
+    pendingShareAmounts = Object.fromEntries(shares);
+    fixedShareIds = isCustom ? new Set(expense.participantIds) : new Set();
+    elements.participantList.innerHTML = "";
     renderExpenseFormOptions(project);
     elements.expensePayer.value = expense.payerId;
-    elements.participantList.querySelectorAll("input").forEach((input) => {
+    elements.participantList.querySelectorAll("input[data-participant]").forEach((input) => {
       input.checked = expense.participantIds.includes(input.value);
     });
+    updateShareAmounts();
     elements.expenseForm.scrollIntoView({ behavior: "smooth", block: "start" });
     elements.expenseTitle.focus();
   }
@@ -602,11 +747,45 @@ if (typeof document !== "undefined") {
   });
 
   elements.selectAllParticipants.addEventListener("click", () => {
-    elements.participantList.querySelectorAll("input").forEach((input) => { input.checked = true; });
+    elements.participantList.querySelectorAll("input[data-participant]").forEach((input) => { input.checked = true; });
+    updateShareAmounts();
   });
 
   elements.clearParticipants.addEventListener("click", () => {
-    elements.participantList.querySelectorAll("input").forEach((input) => { input.checked = false; });
+    elements.participantList.querySelectorAll("input[data-participant]").forEach((input) => { input.checked = false; });
+    fixedShareIds = new Set();
+    updateShareAmounts();
+  });
+
+  elements.resetSharesButton.addEventListener("click", () => {
+    fixedShareIds = new Set();
+    updateShareAmounts();
+  });
+
+  elements.expenseAmount.addEventListener("input", updateShareAmounts);
+
+  elements.participantList.addEventListener("change", (event) => {
+    if (event.target.matches("input[data-participant]")) {
+      if (!event.target.checked) fixedShareIds.delete(event.target.value);
+      updateShareAmounts();
+    }
+  });
+
+  elements.participantList.addEventListener("input", (event) => {
+    if (!event.target.matches("input[data-share-for]")) return;
+    const memberId = event.target.dataset.shareFor;
+    if (event.target.value === "") {
+      fixedShareIds.delete(memberId);
+    } else {
+      // 編輯既有自訂支出時全部人都是「已指定」；使用者一改某人，其餘人改回平分剩餘
+      const ids = checkedParticipantIds();
+      if (ids.length > 1 && ids.every((id) => fixedShareIds.has(id))) {
+        fixedShareIds = new Set([memberId]);
+      } else {
+        fixedShareIds.add(memberId);
+      }
+    }
+    updateShareAmounts();
   });
 
   elements.cancelEditButton.addEventListener("click", () => {
@@ -626,7 +805,7 @@ if (typeof document !== "undefined") {
     const title = elements.expenseTitle.value.trim();
     const amountCents = Math.round(Number(elements.expenseAmount.value) * 100);
     const payerId = elements.expensePayer.value;
-    const participantIds = [...elements.participantList.querySelectorAll("input:checked")].map((input) => input.value);
+    const participantIds = checkedParticipantIds();
 
     if (!title || !Number.isFinite(amountCents) || amountCents <= 0) {
       showToast("請填寫項目和大於 0 的金額。");
@@ -641,6 +820,26 @@ if (typeof document !== "undefined") {
       return;
     }
 
+    updateShareAmounts();
+    const splitAmountsCents = {};
+    let assignedCents = 0;
+    for (const memberId of participantIds) {
+      const input = elements.participantList.querySelector(`input[data-share-for="${memberId}"]`);
+      const cents = Math.round(Number(input?.value) * 100);
+      if (!Number.isFinite(cents) || cents < 0) {
+        showToast("每個人的分攤金額都要是 0 或正數。");
+        return;
+      }
+      splitAmountsCents[memberId] = cents;
+      assignedCents += cents;
+    }
+    if (assignedCents !== amountCents) {
+      showToast(`分攤金額合計要等於總金額（目前差 ${formatMoney(Math.abs(amountCents - assignedCents), project.currency)}），請調整或按「恢復平分」。`);
+      return;
+    }
+    const equalShares = splitAmountCents(amountCents, participantIds);
+    const isEqualSplit = participantIds.every((id) => splitAmountsCents[id] === equalShares.get(id));
+
     const editingId = elements.editingExpenseId.value;
     const now = Date.now();
     const expenseData = {
@@ -648,6 +847,7 @@ if (typeof document !== "undefined") {
       amountCents,
       payerId,
       participantIds,
+      splitAmountsCents: isEqualSplit ? null : splitAmountsCents,
       date: elements.expenseDate.value,
       note: elements.expenseNote.value.trim(),
       updatedAt: now

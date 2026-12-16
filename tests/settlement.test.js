@@ -1,6 +1,6 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { splitAmountCents, calculateBalances, calculateTransfers } = require("../app.js");
+const { splitAmountCents, redistributeShares, calculateBalances, calculateTransfers } = require("../app.js");
 
 const members = [
   { id: "a", name: "阿明" },
@@ -51,4 +51,37 @@ test("大家剛好打平時不需要轉帳", () => {
     ]
   };
   assert.deepEqual(calculateTransfers(calculateBalances(project)), []);
+});
+
+test("自訂一人金額，其餘人平分剩下的", () => {
+  // 總額 900，指定阿明付 500，剩下 400 由小華、小美平分
+  const shares = redistributeShares(90000, ["a", "b", "c"], { a: 50000 });
+  assert.deepEqual([...shares.values()], [50000, 20000, 20000]);
+});
+
+test("自訂兩人金額，最後一人拿剩餘", () => {
+  const shares = redistributeShares(90000, ["a", "b", "c"], { a: 50000, b: 30000 });
+  assert.deepEqual([...shares.values()], [50000, 30000, 10000]);
+});
+
+test("自訂金額結帳：依各自金額計算誰給誰", () => {
+  const project = {
+    members,
+    expenses: [
+      {
+        id: "1", title: "燒肉", amountCents: 90000, payerId: "a",
+        participantIds: ["a", "b", "c"],
+        splitAmountsCents: { a: 50000, b: 20000, c: 20000 }
+      }
+    ]
+  };
+  const transfers = calculateTransfers(calculateBalances(project)).map((transfer) => ({
+    from: transfer.from.id,
+    to: transfer.to.id,
+    amountCents: transfer.amountCents
+  }));
+  assert.deepEqual(transfers, [
+    { from: "b", to: "a", amountCents: 20000 },
+    { from: "c", to: "a", amountCents: 20000 }
+  ]);
 });

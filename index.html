@@ -128,11 +128,14 @@
 
             <fieldset>
               <legend>這筆要跟哪些人分？</legend>
+              <p class="muted small">預設平分。也可以直接改某個人要付多少，其餘的人會自動平分剩下的金額。</p>
               <div class="button-row compact">
                 <button id="selectAllParticipants" type="button">全選</button>
                 <button id="clearParticipants" type="button">清除</button>
+                <button id="resetSharesButton" type="button">恢復平分</button>
               </div>
               <div id="participantList" class="participant-list"></div>
+              <p id="shareSummary" class="share-summary muted small"></p>
             </fieldset>
 
             <label>

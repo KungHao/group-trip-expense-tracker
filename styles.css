@@ -165,12 +165,37 @@ legend { font-weight: 700; padding: 0 0.35rem; }
 .inline-form { display: grid; grid-template-columns: 1fr auto; gap: 0.6rem; }
 .inline-form input { margin-top: 0; }
 
-.member-list, .participant-list {
+.member-list {
   display: flex;
   flex-wrap: wrap;
   gap: 0.55rem;
   margin-top: 0.9rem;
 }
+.participant-list {
+  display: grid;
+  gap: 0.55rem;
+  margin-top: 0.9rem;
+}
+.participant-row {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+}
+.participant-row .participant-option { flex: 1 1 auto; min-width: 0; }
+.participant-row .share-amount {
+  flex: 0 0 8.5rem;
+  width: 8.5rem;
+  margin-top: 0;
+  text-align: right;
+}
+.participant-row .share-amount:disabled { opacity: 0.45; }
+.participant-row .share-amount.custom {
+  border-color: var(--primary);
+  background: #eff6ff;
+  font-weight: 700;
+}
+.share-summary { margin: 0.7rem 0 0; }
+.share-summary.error { color: var(--danger); font-weight: 700; }
 .member-chip {
   display: inline-flex;
   align-items: center;

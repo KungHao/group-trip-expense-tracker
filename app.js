@@ -920,7 +920,8 @@ if (typeof document !== "undefined") {
   elements.copyShareLinkButton.addEventListener("click", async () => {
     const project = activeProject();
     if (!project) return;
-    const url = new URL(window.location.href);
+    // 只保留網站路徑 + 專案代碼，避免把目前網址帶的追蹤參數（fbclid、utm 等）一起複製出去變長
+    const url = new URL(window.location.pathname.replace(/index\.html$/, ""), window.location.origin);
     url.searchParams.set("project", project.code);
     try {
       await navigator.clipboard.writeText(url.toString());
